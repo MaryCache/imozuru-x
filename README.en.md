@@ -83,7 +83,7 @@ python3 skills/imozuru-x/scripts/x_verify.py check-report \
 | Search Axes (7) | `seed` / `origin` / `quote` / `thread` / `critique` / `author` / `source` | Initial overview, patient-zero origin, quote posts, thread expansion, third-party critique (excluding author), author follow-ups, account lateral reading |
 | Skill Entry | `skills/imozuru-x/SKILL.md` | BANNED rules, 7-axis routing, 5-step workflow, CLI exit code contract |
 | Reference | `skills/imozuru-x/references/search-strategy.md` | SNS info-seeking research citations, 4 X tools, 7-axis guide, Grammar of Verification (Known/Unknown) |
-| Reference | `skills/imozuru-x/references/backends-and-verify.md` | Grok CLI isolation, xAI API fallback, oEmbed 6 statuses, security boundaries |
+| Reference | `skills/imozuru-x/references/backends-and-verify.md` | Grok CLI isolation, xAI API fallback, oEmbed 7 statuses, security boundaries |
 | Scripts | `skills/imozuru-x/scripts/x_search.py` / `x_verify.py` | Isolated search CLI, official oEmbed verifier, `sources.md` generator, `check-report` gate |
 | Tests | `tests/` | Unit and docs-to-CLI contract test suites (`python3 -m unittest discover -s tests`) |
 

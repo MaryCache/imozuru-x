@@ -34,7 +34,7 @@ X への書き込み操作、二次まとめやいいね数・賛成リプ数だ
 | `author`（`--handle`） | `--since` を指定し、当事者本人の続報・訂正・撤回を抽出する |
 | `source`（`--handle`） | 発信者の過去履歴（`from:`）と他者メンション（`@handle -from:`）で素性・利害・削除投稿への言及を横読みする |
 | [references/search-strategy.md](references/search-strategy.md) | 原典研究・4 検索ツール・7 軸運用・X 外横読み・件数の罠・検証の文法（`map.md` 書式） |
-| [references/backends-and-verify.md](references/backends-and-verify.md) | Grok CLI 隔離実行・xAI API 切替・oEmbed 6 ステータス・安全境界の詳細 |
+| [references/backends-and-verify.md](references/backends-and-verify.md) | Grok CLI 隔離実行・xAI API 切替・oEmbed 7 ステータス・安全境界の詳細 |
 
 ## 調査の進め方（5 ステップ）
 

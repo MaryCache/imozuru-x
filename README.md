@@ -82,7 +82,7 @@ python3 skills/imozuru-x/scripts/x_verify.py check-report \
 | 検索軸（7 軸） | `seed` / `origin` / `quote` / `thread` / `critique` / `author` / `source` | 初回俯瞰・発端遡上・引用賛否・スレッド展開・第三者批判（発信源除外）・当事者続報・発信者横読み |
 | スキル本体 | `skills/imozuru-x/SKILL.md` | 禁止事項・7 軸ルーティング・5 ステップ手順・終了コード契約 |
 | 参照文書 | `skills/imozuru-x/references/search-strategy.md` | SNS 情報探索・検証研究の原典・4 検索ツール・7 軸運用・検証の文法（Known/Unknown） |
-| 参照文書 | `skills/imozuru-x/references/backends-and-verify.md` | Grok CLI 隔離実行・xAI API 切替・oEmbed 6 ステータス・安全境界 |
+| 参照文書 | `skills/imozuru-x/references/backends-and-verify.md` | Grok CLI 隔離実行・xAI API 切替・oEmbed 7 ステータス・安全境界 |
 | 実行 CLI | `skills/imozuru-x/scripts/x_search.py` / `x_verify.py` | 隔離検索・公式 oEmbed 照合・`sources.md` 生成・`check-report` 検査 |
 | テスト | `tests/` | 単体テストおよび文書と CLI・スキル構造の整合テスト（`python3 -m unittest discover -s tests`） |
 
