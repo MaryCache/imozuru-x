@@ -1,0 +1,13 @@
+{
+  "name": "imozuru-x",
+  "owner": {
+    "name": "MaryCache"
+  },
+  "plugins": [
+    {
+      "name": "imozuru-x",
+      "source": "./",
+      "description": "imozuru X: evidence-based snowball primary-source research skill for X (Twitter) with 7 search axes, isolated Grok CLI / xAI API search, and official oEmbed verification."
+    }
+  ]
+}
