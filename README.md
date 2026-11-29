@@ -1,5 +1,10 @@
 # imozuru X
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo/imozuru-x-lockup-dark.svg">
+  <img alt="imozuru X" src="assets/brand/logo/imozuru-x-lockup-light.svg" width="460">
+</picture>
+
 日本語 | [English](README.en.md)
 
 `imozuru X`（`imozuru-x`）は、Claude Code・Codex・Antigravity などのスキル対応 AI コーディングエージェント向けに、SNS 情報探索・検証研究を 7 軸の検索手順へ落とし込み、個人設定を読み込まない隔離実行の検索と X 公式 oEmbed 照合で X（旧 Twitter）の一次投稿だけを検証・保存する、完全読み取り専用の Agent Skill です。

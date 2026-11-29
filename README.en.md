@@ -1,5 +1,10 @@
 # imozuru X
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo/imozuru-x-lockup-dark.svg">
+  <img alt="imozuru X" src="assets/brand/logo/imozuru-x-lockup-light.svg" width="460">
+</picture>
+
 [日本語](README.md) | English
 
 `imozuru X` (`imozuru-x`) is a strictly read-only Agent Skill for Claude Code, Codex, Antigravity, and other Agent Skills-compatible AI coding agents. It turns social-media information-seeking and verification research into a 7-axis workflow on X (formerly Twitter), combining isolated search with zero-auth official X oEmbed verification.
