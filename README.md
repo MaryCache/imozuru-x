@@ -2,7 +2,7 @@
 
 日本語 | [English](README.en.md)
 
-`imozuru X`（`imozuru-x`）は、SNS 情報探索・検証研究を 7 軸の検索手順へ落とし込み、個人設定を読み込まない隔離実行の検索と X 公式 oEmbed 照合によって X（旧 Twitter）の一次投稿だけを検証・保存する、完全読み取り専用の Agent Skill です。
+`imozuru X`（`imozuru-x`）は、Claude Code・Codex・Antigravity などのスキル対応 AI コーディングエージェント向けに、SNS 情報探索・検証研究を 7 軸の検索手順へ落とし込み、個人設定を読み込まない隔離実行の検索と X 公式 oEmbed 照合で X（旧 Twitter）の一次投稿だけを検証・保存する、完全読み取り専用の Agent Skill です。
 
 ## なぜこの仕組みか
 
@@ -11,22 +11,22 @@ X の検索では同じ語句で新着を追う監視行動に偏ってクエリ
 
 ## 導入方法
 
-Claude Code のプラグイン、または [skills](https://github.com/vercel-labs/skills) CLI から導入できます（手動で導入する場合は `skills/imozuru-x/` をスキルフォルダへコピーしてください）。
+[skills](https://github.com/vercel-labs/skills) CLI（Claude Code・Codex・Antigravity 等に対応）または Claude Code プラグインから導入できます（手動で導入する場合は `skills/imozuru-x/` を各エージェントのスキルフォルダへコピーしてください）。
 
 ```bash
+# Claude Code・Codex・Antigravity 等へ skills CLI で導入
+npx skills add MaryCache/imozuru-x
+
 # Claude Code プラグインとして導入
 /plugin marketplace add MaryCache/imozuru-x
 /plugin install imozuru-x@imozuru-x
-
-# skills CLI で導入
-npx skills add MaryCache/imozuru-x
 ```
 
 実行には Python 3.10 以上と、Grok Build CLI でのログイン（`grok login --device-auth`）または環境変数 `XAI_API_KEY` の設定が必要です。
 
 ## 使用方法
 
-導入後、Claude Code などの AI コーディングエージェントへ次のように依頼します。
+導入後、Claude Code・Codex・Antigravity などの AI コーディングエージェントへ次のように依頼します。
 
 ```
 Xで芋づる式に調べて: このツールの発端投稿と第三者の評判・不満を掘って

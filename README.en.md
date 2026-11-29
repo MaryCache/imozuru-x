@@ -2,7 +2,7 @@
 
 [日本語](README.md) | English
 
-`imozuru X` (`imozuru-x`) is a strictly read-only Agent Skill that turns social-media information-seeking and verification research into a 7-axis workflow on X (formerly Twitter), combining isolated search with zero-auth official X oEmbed verification.
+`imozuru X` (`imozuru-x`) is a strictly read-only Agent Skill for Claude Code, Codex, Antigravity, and other Agent Skills-compatible AI coding agents. It turns social-media information-seeking and verification research into a 7-axis workflow on X (formerly Twitter), combining isolated search with zero-auth official X oEmbed verification.
 
 ## Why This Skill
 
@@ -12,22 +12,22 @@ To address these pitfalls, `imozuru X` combines three safeguards: 7-axis search 
 
 ## Installation
 
-Install via Claude Code plugin or the [skills](https://github.com/vercel-labs/skills) CLI (or copy `skills/imozuru-x/` manually into your agent skill directory).
+Install via the [skills](https://github.com/vercel-labs/skills) CLI (supports Claude Code, Codex, Antigravity, etc.) or as a Claude Code plugin (or copy `skills/imozuru-x/` manually into your agent's skill directory).
 
 ```bash
+# Install via skills CLI (Claude Code, Codex, Antigravity, etc.)
+npx skills add MaryCache/imozuru-x
+
 # Install as a Claude Code plugin
 /plugin marketplace add MaryCache/imozuru-x
 /plugin install imozuru-x@imozuru-x
-
-# Install via skills CLI
-npx skills add MaryCache/imozuru-x
 ```
 
 Requires Python 3.10+ and authentication via either Grok Build CLI (`grok login --device-auth`, subscription quota) or `XAI_API_KEY` (pay-as-you-go xAI Responses API).
 
 ## Usage
 
-Ask Claude Code or any compatible AI coding agent naturally:
+Ask Claude Code, Codex, Antigravity, or any compatible AI coding agent naturally:
 
 ```
 Snowball research on X: trace the origin post and third-party critiques of this tool
