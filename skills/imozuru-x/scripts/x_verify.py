@@ -262,9 +262,13 @@ class _TweetParser(html.parser.HTMLParser):
         elif tag == "br" and self._paragraph_state == 1:
             self._text_parts.append("\n")
         elif tag == "a" and self._paragraph_state == 2:
+            href = (dict(attrs).get("href") or "").strip()
+            if not href:
+                # href の無い <a> は署名の日付リンクではない。先に読んだ署名を上書きしない。
+                return
             self._in_date = True
             self._date_parts = []
-            self.date_href = dict(attrs).get("href")
+            self.date_href = href
 
     def handle_endtag(self, tag: str) -> None:
         if not self._in_quote:
@@ -307,7 +311,7 @@ def signature_post_ref(oembed_html: str) -> PostRef | None:
     元の投稿のものになる。この関数の結果と author_url を比べるとリポストを見分けられる。
     """
     href = _parse_tweet(oembed_html).date_href
-    return parse_post_url(href) if href else None
+    return parse_post_url(href) if href is not None else None
 
 
 def handle_from_author_url(author_url: str) -> str | None:
@@ -434,27 +438,30 @@ def verify_post(url: str, claimed_text: str | None, fetch: Fetcher) -> VerifyRes
     if extracted is None or official_handle is None:
         base.detail = "oEmbed の応答から本文または投稿者を取り出せません"
         return base
+    if signature is None:
+        # 署名が読めないと、本文の書き手が author_url の人かを確かめられない（リポストを見分けられない）。
+        # oEmbed の HTML の形が変わった時に黙って VERIFIED にしないよう、未検証で止める。
+        base.detail = "oEmbed の応答の署名（日付リンク）から投稿を特定できません"
+        return base
     official_text, date = extracted
     author_name = payload.get("author_name")
     base.official_handle = official_handle
     base.official_text = official_text
     base.date = date
     base.author_name = author_name if isinstance(author_name, str) else None
-    if official_handle.casefold() != ref.handle.casefold():
-        base.status = HANDLE_MISMATCH
-        base.detail = f"URL のハンドル @{ref.handle} と公式の投稿者 @{official_handle} が違います"
-        return base
-    if (
-        signature is not None
-        and signature.post_id != ref.post_id
-        and signature.handle.casefold() != official_handle.casefold()
-    ):
+    # リポストの判定は URL のハンドルの確認より先に行う。元の投稿者のハンドルや /i/status/ の
+    # URL でリポストの ID を渡された時も、最初の照合で元の投稿の URL を示せる。
+    if signature.post_id != ref.post_id and signature.handle.casefold() != official_handle.casefold():
         # リポスト: 本文は @official_handle ではなく元の投稿者のもの。元の投稿で照合し直す。
         base.status = REPOST
         base.detail = (
             f"@{official_handle} によるリポストです。本文は @{signature.handle} の投稿のもので、"
             f"元の投稿 {signature.canonical_url} を照合してください"
         )
+        return base
+    if official_handle.casefold() != ref.handle.casefold():
+        base.status = HANDLE_MISMATCH
+        base.detail = f"URL のハンドル @{ref.handle} と公式の投稿者 @{official_handle} が違います"
         return base
     # 以降は公式の大小文字に揃える。
     base.handle = official_handle
