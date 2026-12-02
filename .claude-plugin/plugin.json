@@ -1,6 +1,6 @@
 {
   "name": "imozuru-x",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "imozuru X: evidence-based snowball research skill for X (Twitter) built on SNS information-seeking & verification research (7 search axes, isolated Grok CLI / xAI API, official oEmbed verification).",
   "skills": ["./skills/imozuru-x"]
 }

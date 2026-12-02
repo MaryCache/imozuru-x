@@ -376,6 +376,9 @@ class VerifyResult:
     claimed_text: str | None = None
     match_ratio: float | None = None
     detail: str = ""
+    # REPOST のときだけ、本文の持ち主である元投稿の URL。本文そのものは official_text へ入れない
+    # （リポストした人の記録に他人の本文が混ざり、引用の根拠として通ってしまうため）。
+    repost_of: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -390,6 +393,7 @@ class VerifyResult:
             "claimed_text": self.claimed_text,
             "match_ratio": self.match_ratio,
             "detail": self.detail,
+            "repost_of": self.repost_of,
         }
 
 
@@ -432,8 +436,10 @@ def verify_post(url: str, claimed_text: str | None, fetch: Fetcher) -> VerifyRes
         return base
     oembed_html = payload.get("html")
     author_url = payload.get("author_url")
-    extracted = extract_tweet(oembed_html) if isinstance(oembed_html, str) else None
-    signature = signature_post_ref(oembed_html) if isinstance(oembed_html, str) else None
+    # 本文・日付・署名は同じ HTML から取るため、パースは 1 回で済ませる。
+    tweet = _parse_tweet(oembed_html) if isinstance(oembed_html, str) else None
+    extracted = (tweet.text, tweet.date) if tweet is not None and tweet.text is not None else None
+    signature = parse_post_url(tweet.date_href) if tweet is not None and tweet.date_href is not None else None
     official_handle = handle_from_author_url(author_url) if isinstance(author_url, str) else None
     if extracted is None or official_handle is None:
         base.detail = "oEmbed の応答から本文または投稿者を取り出せません"
@@ -446,24 +452,28 @@ def verify_post(url: str, claimed_text: str | None, fetch: Fetcher) -> VerifyRes
     official_text, date = extracted
     author_name = payload.get("author_name")
     base.official_handle = official_handle
-    base.official_text = official_text
-    base.date = date
     base.author_name = author_name if isinstance(author_name, str) else None
     # リポストの判定は URL のハンドルの確認より先に行う。元の投稿者のハンドルや /i/status/ の
     # URL でリポストの ID を渡された時も、最初の照合で元の投稿の URL を示せる。
     if signature.post_id != ref.post_id and signature.handle.casefold() != official_handle.casefold():
-        # リポスト: 本文は @official_handle ではなく元の投稿者のもの。元の投稿で照合し直す。
+        # リポスト: 本文と日付は @official_handle ではなく元の投稿者のもの。リポストした人の
+        # 記録へ混ぜず、元の投稿の URL だけを残し、照合は元の投稿で行う形にする。
         base.status = REPOST
+        base.repost_of = signature.canonical_url
         base.detail = (
             f"@{official_handle} によるリポストです。本文は @{signature.handle} の投稿のもので、"
             f"元の投稿 {signature.canonical_url} を照合してください"
         )
         return base
     if official_handle.casefold() != ref.handle.casefold():
+        base.official_text = official_text
+        base.date = date
         base.status = HANDLE_MISMATCH
         base.detail = f"URL のハンドル @{ref.handle} と公式の投稿者 @{official_handle} が違います"
         return base
     # 以降は公式の大小文字に揃える。
+    base.official_text = official_text
+    base.date = date
     base.handle = official_handle
     matched, ratio = compare_text(claimed or "", official_text)
     base.match_ratio = ratio
@@ -598,6 +608,8 @@ def render_sources_md(entries: list[dict[str, Any]]) -> str:
         lines.append(f"- アカウント: {account}")
         lines.append(f"- 日時: {_md_text(_one_line(str(entry.get('date') or '不明')))}")
         lines.append(f"- 検証時刻: {_md_text(str(entry.get('verified_at') or '不明'))}")
+        if entry.get("repost_of"):
+            lines.append(f"- 元投稿: {_md_text(_one_line(str(entry['repost_of'])))}")
         if entry.get("relation"):
             lines.append(f"- 関係: {_md_text(_one_line(str(entry['relation'])))}")
         if entry.get("note"):
@@ -609,6 +621,8 @@ def render_sources_md(entries: list[dict[str, Any]]) -> str:
         if official:
             for line in str(official).split("\n"):
                 lines.append(f"> {_md_text(line)}".rstrip())
+        elif status == REPOST:
+            lines.append("> （リポストのため元投稿の本文はここに掲載していません）")
         else:
             lines.append("> （公式原文は取得できていません）")
     return "\n".join(lines) + "\n"
@@ -874,8 +888,11 @@ def check_report(root: Path, report_text: str) -> ReportCheck:
                 if unit.kind == "quote":
                     check.unattributed_quote_blocks += 1
                 continue
+            # 状態が VERIFIED の記録だけを根拠にする。リポストや不一致の古い記録に本文が
+            # 残っていても、他人の本文や別人の投稿を引用の裏づけにしないため。
             grounded = any(
                 (entry := source_of(pid)) is not None
+                and entry.get("status") == VERIFIED
                 and isinstance(entry.get("official_text"), str)
                 and _quote_is_grounded(quote, entry["official_text"])
                 for pid in candidates
@@ -932,6 +949,8 @@ def _describe(result: VerifyResult) -> str:
     if result.official_handle:
         who = f"{result.author_name} (@{result.official_handle})" if result.author_name else f"@{result.official_handle}"
         lines.append(f"  アカウント: {who}  日時: {result.date or '不明'}")
+    if result.repost_of:
+        lines.append(f"  元投稿: {result.repost_of}")
     if result.official_text:
         lines.append(f"  原文: {_one_line(result.official_text)}")
     if result.status != VERIFIED and result.detail:

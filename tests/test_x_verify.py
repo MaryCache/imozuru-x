@@ -45,17 +45,22 @@ def oembed_body(
     author_name: str = "Example Name",
     date: str = "November 28, 2026",
     author_url: str | None = None,
+    post_id: str = "1",
 ) -> bytes:
-    """X が返す oEmbed の JSON を再現する（実機の応答を縮めた形）。"""
+    """X が返す oEmbed の JSON を再現する（実機の応答を縮めた形）。
+
+    post_id は署名（日付リンク）が指す投稿 ID。省略時の "1" は問い合わせた ID と一致しない
+    ままで、投稿者が同じなら VERIFIED になる従来の形を保つ。
+    """
     markup = (
         '<blockquote class="twitter-tweet">'
         f'<p lang="ja" dir="ltr">{paragraph_html}</p>'
         f"&mdash; {author_name} (@{handle}) "
-        f'<a href="https://x.com/{handle}/status/1?ref_src=twsrc%5Etfw">{date}</a>'
+        f'<a href="https://x.com/{handle}/status/{post_id}?ref_src=twsrc%5Etfw">{date}</a>'
         "</blockquote>\n\n"
     )
     payload = {
-        "url": f"https://x.com/{handle}/status/1",
+        "url": f"https://x.com/{handle}/status/{post_id}",
         "author_name": author_name,
         "author_url": author_url or f"https://x.com/{handle}",
         "html": markup,
@@ -356,6 +361,7 @@ class VerifyPostTests(unittest.TestCase):
                 "claimed_text": None,
                 "match_ratio": None,
                 "detail": "",
+                "repost_of": None,
             },
         )
 
@@ -409,6 +415,19 @@ class VerifyPostTests(unittest.TestCase):
         body = repost_body("example_user", "original_user", "999", "words written by someone else")
         result = x_verify.verify_post(URL_111, "words written by someone else", FakeFetch.ok(body))
         self.assertEqual(result.status, "REPOST")
+
+    def test_post_whose_signature_matches_the_requested_id_is_verified_without_repost_of(self) -> None:
+        body = oembed_body("example_user", "my own words", post_id="111")
+        result = x_verify.verify_post(URL_111, None, FakeFetch.ok(body))
+        self.assertEqual((result.status, result.repost_of), ("VERIFIED", None))
+
+    def test_repost_keeps_the_original_authors_text_and_date_out_of_the_record(self) -> None:
+        body = repost_body("example_user", "original_user", "999", "words written by someone else")
+        result = x_verify.verify_post(URL_111, None, FakeFetch.ok(body))
+        self.assertEqual(
+            (result.official_text, result.date, result.repost_of, result.official_handle),
+            (None, None, "https://x.com/original_user/status/999", "example_user"),
+        )
 
     def test_signature_by_the_same_author_is_verified(self) -> None:
         body = repost_body("example_user", "example_user", "999", "my own words")
@@ -733,12 +752,32 @@ class SaveTests(TempDirCase):
                     "official_text": "first line\nsecond line",
                     "post_id": "111",
                     "relation": "supports",
+                    "repost_of": None,
                     "status": "VERIFIED",
                     "url": "https://x.com/example_user/status/111",
                     "verified_at": "2026-11-29T03:04:05Z",
                 },
             ),
         )
+
+    def save_repost(self) -> tuple[int, str, str]:
+        fetch = FakeFetch.ok(repost_body("example_user", "original_user", "999", "words written by someone else"))
+        return self.save_one(fetch)
+
+    def test_saved_repost_record_has_repost_of_and_no_text(self) -> None:
+        self.save_repost()
+        saved = json.loads(read_text(self.root / "sources" / "111.json"))
+        self.assertEqual(
+            (saved["status"], saved["repost_of"], saved["official_text"], saved["date"]),
+            ("REPOST", "https://x.com/original_user/status/999", None, None),
+        )
+
+    def test_sources_md_for_repost_points_to_the_original_without_its_text(self) -> None:
+        self.save_repost()
+        markdown = read_text(self.root / "sources.md")
+        self.assertIn("- 元投稿: https://x.com/original_user/status/999", markdown)
+        self.assertNotIn("words written by someone else", markdown)
+        self.assertIn("> （リポストのため元投稿の本文はここに掲載していません）", markdown)
 
     def test_sources_md_matches_golden(self) -> None:
         fetch = FakeFetch.ok(oembed_body("example_user", "first line<br>second line"))
@@ -929,6 +968,12 @@ class SaveTests(TempDirCase):
         markdown = read_text(self.root / "sources.md")
         self.assertIn("> \\<script\\>x\\u202ey \\[link\\](http://e)", markdown)
 
+    def test_verify_output_for_repost_hides_the_original_text(self) -> None:
+        fetch = FakeFetch.ok(repost_body("example_user", "original_user", "999", "words written by someone else"))
+        _, out, _ = run_cli(["verify", "--url", URL_111], fetch)
+        self.assertNotIn("words written by someone else", out)
+        self.assertIn("元投稿: https://x.com/original_user/status/999", out)
+
     def test_markdown_lists_entries_in_numeric_id_order(self) -> None:
         search = self.write_search('{"posts": [{"url": "https://x.com/example_user/status/1000"}, {"url": "https://x.com/example_user/status/99"}]}')
         fetch = FakeFetch.ok(oembed_body("example_user", "hello there"))
@@ -981,6 +1026,16 @@ class CheckReportTests(TempDirCase):
         self.seed("111", status="HANDLE_MISMATCH")
         code, result = self.check("https://x.com/example_user/status/111\n")
         self.assertEqual((code, self.types(result)), (1, ["NOT_VERIFIED"]))
+
+    def test_quote_is_not_grounded_by_a_record_that_is_not_verified(self) -> None:
+        self.seed("222", status="REPOST", text="the quick brown fox jumps over the lazy dog")
+        code, result = self.check("https://x.com/example_user/status/222\n\n> brown fox jumps over\n")
+        self.assertEqual((code, self.types(result)), (1, ["NOT_VERIFIED", "UNGROUNDED_QUOTE"]))
+
+    def test_quote_is_not_grounded_by_a_handle_mismatch_record_with_text(self) -> None:
+        self.seed("111", status="HANDLE_MISMATCH", text="the quick brown fox jumps over the lazy dog")
+        code, result = self.check("https://x.com/example_user/status/111\n\n> brown fox jumps over\n")
+        self.assertEqual((code, self.types(result)), (1, ["NOT_VERIFIED", "UNGROUNDED_QUOTE"]))
 
     def test_handle_written_in_report_must_match_saved_handle(self) -> None:
         self.seed("111", handle="example_user")
@@ -1164,7 +1219,7 @@ class EndToEndTests(TempDirCase):
         report = self.root / "map.md"
         write_text(report, "https://x.com/example_user/status/111\n\n> alpha beta gamma\n")
         code, out, _ = run_cli(["check-report", "--research-dir", str(self.root), "--report", str(report), "--json"])
-        self.assertEqual((code_save, code, [v["type"] for v in json.loads(out)["violations"]]), (1, 1, ["NOT_VERIFIED"]))
+        self.assertEqual((code_save, code, [v["type"] for v in json.loads(out)["violations"]]), (1, 1, ["NOT_VERIFIED", "UNGROUNDED_QUOTE"]))
 
 
 if __name__ == "__main__":
