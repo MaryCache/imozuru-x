@@ -57,6 +57,7 @@ FUZZY_MAX_CHARS = 8000
 
 VERIFIED = "VERIFIED"
 HANDLE_MISMATCH = "HANDLE_MISMATCH"
+REPOST = "REPOST"
 TEXT_MISMATCH = "TEXT_MISMATCH"
 DELETED_OR_PRIVATE = "DELETED_OR_PRIVATE"
 UNREACHABLE = "UNREACHABLE"
@@ -228,7 +229,7 @@ def loads_strict(text: str) -> Any:
 
 
 class _TweetParser(html.parser.HTMLParser):
-    """oEmbed の blockquote から、最初の <p> の本文と末尾リンクの日付を抽出する。"""
+    """oEmbed の blockquote から、最初の <p> の本文と末尾リンクの日付（とそのリンク先）を抽出する。"""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -239,6 +240,7 @@ class _TweetParser(html.parser.HTMLParser):
         self._text_parts: list[str] = []
         self._date_parts: list[str] = []
         self.date = ""
+        self.date_href: str | None = None
 
     @property
     def text(self) -> str | None:
@@ -260,8 +262,13 @@ class _TweetParser(html.parser.HTMLParser):
         elif tag == "br" and self._paragraph_state == 1:
             self._text_parts.append("\n")
         elif tag == "a" and self._paragraph_state == 2:
+            href = (dict(attrs).get("href") or "").strip()
+            if not href:
+                # href の無い <a> は署名の日付リンクではない。先に読んだ署名を上書きしない。
+                return
             self._in_date = True
             self._date_parts = []
+            self.date_href = href
 
     def handle_endtag(self, tag: str) -> None:
         if not self._in_quote:
@@ -281,15 +288,30 @@ class _TweetParser(html.parser.HTMLParser):
             self._date_parts.append(data)
 
 
-def extract_tweet(oembed_html: str) -> tuple[str, str] | None:
-    """oEmbed の HTML から (本文, 日付表記) を返す。本文が見つからなければ None。"""
+def _parse_tweet(oembed_html: str) -> _TweetParser:
     parser = _TweetParser()
     parser.feed(oembed_html)
     parser.close()
+    return parser
+
+
+def extract_tweet(oembed_html: str) -> tuple[str, str] | None:
+    """oEmbed の HTML から (本文, 日付表記) を返す。本文が見つからなければ None。"""
+    parser = _parse_tweet(oembed_html)
     text = parser.text
     if text is None:
         return None
     return text, parser.date
+
+
+def signature_post_ref(oembed_html: str) -> PostRef | None:
+    """oEmbed の HTML の署名（日付リンク）が指す投稿。読めなければ None。
+
+    リポストの ID を問い合わせると、author_url はリポストした人を指すが、本文と署名は
+    元の投稿のものになる。この関数の結果と author_url を比べるとリポストを見分けられる。
+    """
+    href = _parse_tweet(oembed_html).date_href
+    return parse_post_url(href) if href is not None else None
 
 
 def handle_from_author_url(author_url: str) -> str | None:
@@ -411,9 +433,15 @@ def verify_post(url: str, claimed_text: str | None, fetch: Fetcher) -> VerifyRes
     oembed_html = payload.get("html")
     author_url = payload.get("author_url")
     extracted = extract_tweet(oembed_html) if isinstance(oembed_html, str) else None
+    signature = signature_post_ref(oembed_html) if isinstance(oembed_html, str) else None
     official_handle = handle_from_author_url(author_url) if isinstance(author_url, str) else None
     if extracted is None or official_handle is None:
         base.detail = "oEmbed の応答から本文または投稿者を取り出せません"
+        return base
+    if signature is None:
+        # 署名が読めないと、本文の書き手が author_url の人かを確かめられない（リポストを見分けられない）。
+        # oEmbed の HTML の形が変わった時に黙って VERIFIED にしないよう、未検証で止める。
+        base.detail = "oEmbed の応答の署名（日付リンク）から投稿を特定できません"
         return base
     official_text, date = extracted
     author_name = payload.get("author_name")
@@ -421,6 +449,16 @@ def verify_post(url: str, claimed_text: str | None, fetch: Fetcher) -> VerifyRes
     base.official_text = official_text
     base.date = date
     base.author_name = author_name if isinstance(author_name, str) else None
+    # リポストの判定は URL のハンドルの確認より先に行う。元の投稿者のハンドルや /i/status/ の
+    # URL でリポストの ID を渡された時も、最初の照合で元の投稿の URL を示せる。
+    if signature.post_id != ref.post_id and signature.handle.casefold() != official_handle.casefold():
+        # リポスト: 本文は @official_handle ではなく元の投稿者のもの。元の投稿で照合し直す。
+        base.status = REPOST
+        base.detail = (
+            f"@{official_handle} によるリポストです。本文は @{signature.handle} の投稿のもので、"
+            f"元の投稿 {signature.canonical_url} を照合してください"
+        )
+        return base
     if official_handle.casefold() != ref.handle.casefold():
         base.status = HANDLE_MISMATCH
         base.detail = f"URL のハンドル @{ref.handle} と公式の投稿者 @{official_handle} が違います"

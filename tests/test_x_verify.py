@@ -65,6 +65,29 @@ def oembed_body(
     return json.dumps(payload).encode("utf-8")
 
 
+def repost_body(reposter: str, original_handle: str, original_id: str, paragraph_html: str) -> bytes:
+    """リポストの ID を問い合わせた時の oEmbed（実機の応答を縮めた形）。
+
+    author_url はリポストした人を指し、本文・署名・日付リンクは元の投稿のものになる。
+    """
+    markup = (
+        '<blockquote class="twitter-tweet">'
+        f'<p lang="en" dir="ltr">{paragraph_html}</p>'
+        f"&mdash; Original Name (@{original_handle}) "
+        f'<a href="https://x.com/{original_handle}/status/{original_id}?ref_src=twsrc%5Etfw">November 20, 2026</a>'
+        "</blockquote>\n\n"
+    )
+    payload = {
+        "url": f"https://x.com/{reposter}/status/111",
+        "author_name": "Reposter Name",
+        "author_url": f"https://x.com/{reposter}",
+        "html": markup,
+        "type": "rich",
+        "version": "1.0",
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
 class FakeFetch:
     """oEmbed の問い合わせ URL に含まれる断片で応答を選ぶ代役。呼ばれた URL を記録する。"""
 
@@ -240,6 +263,22 @@ class ExtractTweetTests(unittest.TestCase):
     def test_markup_without_paragraph_returns_none(self) -> None:
         self.assertIsNone(x_verify.extract_tweet('<blockquote class="twitter-tweet"></blockquote>'))
 
+    def test_signature_link_points_to_the_embedded_post(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p>see <a href="https://t.co/x">x</a></p>&mdash; N (@h) <a href="https://x.com/h/status/42?ref_src=twsrc%5Etfw">Jan 1, 2026</a></blockquote>'
+        self.assertEqual(x_verify.signature_post_ref(markup).canonical_url, "https://x.com/h/status/42")
+
+    def test_signature_link_that_is_not_a_post_url_is_ignored(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p>text</p><a href="u">Jan 1, 2026</a></blockquote>'
+        self.assertIsNone(x_verify.signature_post_ref(markup))
+
+    def test_signature_link_with_surrounding_spaces_is_read(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p>text</p><a href=" https://x.com/h/status/42 ">Jan 1, 2026</a></blockquote>'
+        self.assertEqual(x_verify.signature_post_ref(markup).canonical_url, "https://x.com/h/status/42")
+
+    def test_anchor_without_href_does_not_replace_the_signature(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p>text</p><a href="https://x.com/h/status/42">Jan 1, 2026</a><a>extra</a></blockquote>'
+        self.assertEqual(x_verify.signature_post_ref(markup).canonical_url, "https://x.com/h/status/42")
+
 
 class NormalizeTextTests(unittest.TestCase):
     def test_nfc_composes_combining_marks(self) -> None:
@@ -359,6 +398,51 @@ class VerifyPostTests(unittest.TestCase):
         body = oembed_body("other_user", "hello there")
         result = x_verify.verify_post(URL_111, None, FakeFetch.ok(body))
         self.assertEqual((result.status, result.official_handle), ("HANDLE_MISMATCH", "other_user"))
+
+    def test_repost_of_another_users_post_is_not_verified(self) -> None:
+        body = repost_body("example_user", "original_user", "999", "words written by someone else")
+        result = x_verify.verify_post(URL_111, None, FakeFetch.ok(body))
+        self.assertEqual((result.status, result.official_handle), ("REPOST", "example_user"))
+        self.assertIn("https://x.com/original_user/status/999", result.detail)
+
+    def test_repost_with_matching_claim_is_still_not_verified(self) -> None:
+        body = repost_body("example_user", "original_user", "999", "words written by someone else")
+        result = x_verify.verify_post(URL_111, "words written by someone else", FakeFetch.ok(body))
+        self.assertEqual(result.status, "REPOST")
+
+    def test_signature_by_the_same_author_is_verified(self) -> None:
+        body = repost_body("example_user", "example_user", "999", "my own words")
+        self.assertEqual(x_verify.verify_post(URL_111, None, FakeFetch.ok(body)).status, "VERIFIED")
+
+    def test_repost_queried_with_the_original_authors_handle_is_reported_as_repost(self) -> None:
+        body = repost_body("example_user", "original_user", "999", "words written by someone else")
+        result = x_verify.verify_post("https://x.com/original_user/status/111", None, FakeFetch.ok(body))
+        self.assertEqual((result.status, result.official_handle), ("REPOST", "example_user"))
+        self.assertIn("https://x.com/original_user/status/999", result.detail)
+
+    def test_repost_queried_through_i_status_is_reported_as_repost(self) -> None:
+        body = repost_body("example_user", "original_user", "999", "words written by someone else")
+        result = x_verify.verify_post("https://x.com/i/status/111", None, FakeFetch.ok(body))
+        self.assertEqual(result.status, "REPOST")
+        self.assertIn("https://x.com/original_user/status/999", result.detail)
+
+    def test_status_link_inside_the_text_is_not_taken_as_the_signature(self) -> None:
+        body = oembed_body(
+            "example_user",
+            'look at this <a href="https://x.com/other_user/status/555">https://x.com/other_user/status/555</a>',
+        )
+        self.assertEqual(x_verify.verify_post(URL_111, None, FakeFetch.ok(body)).status, "VERIFIED")
+
+    def test_missing_signature_link_is_not_verified(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p lang="ja" dir="ltr">hello there</p>&mdash; Example Name (@example_user) November 28, 2026</blockquote>'
+        body = json.dumps({"author_url": "https://x.com/example_user", "html": markup}).encode()
+        result = x_verify.verify_post(URL_111, None, FakeFetch.ok(body))
+        self.assertEqual((result.status, result.official_text), ("UNREACHABLE", None))
+
+    def test_signature_link_that_is_not_a_post_url_is_not_verified(self) -> None:
+        markup = '<blockquote class="twitter-tweet"><p lang="ja" dir="ltr">hello there</p><a href="https://x.com/example_user">November 28, 2026</a></blockquote>'
+        body = json.dumps({"author_url": "https://x.com/example_user", "html": markup}).encode()
+        self.assertEqual(x_verify.verify_post(URL_111, None, FakeFetch.ok(body)).status, "UNREACHABLE")
 
     def test_handle_comparison_ignores_case_and_adopts_official_case(self) -> None:
         body = oembed_body("example_user", "hello there")
@@ -1073,6 +1157,14 @@ class EndToEndTests(TempDirCase):
         write_text(report, "https://x.com/example_user/status/111\n\n> something nobody ever posted\n")
         code, _, _ = run_cli(["check-report", "--research-dir", str(self.root), "--report", str(report)])
         self.assertEqual(code, 1)
+
+    def test_report_attributing_a_repost_to_the_reposter_fails(self) -> None:
+        fetch = FakeFetch.ok(repost_body("example_user", "original_user", "999", "alpha beta gamma delta"))
+        code_save, _, _ = run_cli(["save", "--research-dir", str(self.root), "--url", URL_111], fetch)
+        report = self.root / "map.md"
+        write_text(report, "https://x.com/example_user/status/111\n\n> alpha beta gamma\n")
+        code, out, _ = run_cli(["check-report", "--research-dir", str(self.root), "--report", str(report), "--json"])
+        self.assertEqual((code_save, code, [v["type"] for v in json.loads(out)["violations"]]), (1, 1, ["NOT_VERIFIED"]))
 
 
 if __name__ == "__main__":
